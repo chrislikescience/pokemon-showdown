@@ -2,17 +2,19 @@
 # Render build for PBattler: builds the server, hides Gen 8-9, and hosts the game screen on this domain.
 set -e
 
-# 1. Hide Gen 8 and Gen 9 formats, anything built on them, and any section left empty
+# 1. Hide Gen 8, Gen 9 and Champions formats, anything built on them, and any section left empty
 if ! grep -q "pbattler-gen-filter" config/formats.ts; then
 cat >> config/formats.ts <<'EOF'
 
-// pbattler-gen-filter: hide Gen 8 and Gen 9 formats
+// pbattler-gen-filter: hide Gen 8, Gen 9 and Champions formats
 {
+	const NEW_GEN_NAME = /^\[(Gen [89]|Champions)\]/i;
+	const NEW_GEN_RULE = /\[(Gen [89]|Champions)\]/i;
 	const isNewGen = (f: any) =>
-		(f.name && /^\[Gen [89]\]/.test(f.name)) || (f.mod && /^gen[89]/.test(f.mod));
+		(f.name && NEW_GEN_NAME.test(f.name)) || (f.mod && /^(gen[89]|champions)/i.test(f.mod));
 	const usesNewGen = (f: any) =>
 		[...(f.ruleset || []), ...(f.banlist || []), ...(f.unbanlist || []), ...(f.restricted || [])]
-			.some((r: any) => typeof r === 'string' && /\[Gen [89]\]/i.test(r));
+			.some((r: any) => typeof r === 'string' && NEW_GEN_RULE.test(r));
 	for (let i = Formats.length - 1; i >= 0; i--) {
 		const f: any = Formats[i];
 		if (!f.section && (isNewGen(f) || usesNewGen(f))) Formats.splice(i, 1);
@@ -73,6 +75,10 @@ const shim = `<script>
 const storageTag = '<script src="js/oldclient/storage.js"></script>';
 if (!html.includes(storageTag)) throw new Error("storage.js tag not found");
 html = html.replace(storageTag, storageTag + "\n\t\t" + shim);
+
+// Version-tag local scripts and styles so browsers fetch fresh copies after every deploy
+const stamp = Date.now().toString(36);
+html = html.replace(/(src|href)="((?:js|style|data)\/[^"?]+)"/g, `$1="$2?pb=${stamp}"`);
 
 fs.writeFileSync("server/static/index.html", html);
 fs.writeFileSync("server/static/404.html", '<!DOCTYPE html><script>location.replace("/")</script>');
