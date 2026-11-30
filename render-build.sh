@@ -30,14 +30,35 @@ git clone --depth 1 https://github.com/smogon/pokemon-showdown-client.git client
 cp -r client-src/play.pokemonshowdown.com/. server/static/
 rm -rf server/static/audio
 
-node -e '
+cat > /tmp/pbattler-page.js <<'EOF'
 const fs = require("fs");
 let html = fs.readFileSync("client-src/play.pokemonshowdown.com/testclient-old.html", "utf8");
+
+// Connect to this server; no test-client mode
 html = html.replace("Config.testclient = true;",
-  "Config.testclient = true;\n\t\t\tConfig.server = {id: \"pbattler\", host: location.hostname, port: 443, httpport: 443, altport: 443, registered: false};");
+	"Config.server = {id: 'pbattler', host: location.hostname, port: 443, httpport: 443, altport: 443, registered: false};");
 html = html.replace(/<title>[^<]*<\/title>/, "<title>PBattler</title>");
+
+// Keep settings/teams on this domain, and pick names without Showdown's login server
+const shim = `<script>
+	Storage.origin = location.protocol + '//' + location.hostname;
+	User.prototype.rename = function (name) {
+		name = String(name || '').replace(/[\\|,;]+/g, '').trim();
+		if (!/[a-z]/i.test(name)) {
+			app.addPopupMessage("Usernames must contain at least one letter.");
+			return;
+		}
+		app.send('/trn ' + name + ',0,');
+	};
+</script>`;
+const storageTag = '<script src="js/oldclient/storage.js"></script>';
+if (!html.includes(storageTag)) throw new Error("storage.js tag not found");
+html = html.replace(storageTag, storageTag + "\n\t\t" + shim);
+
 fs.writeFileSync("server/static/index.html", html);
-fs.writeFileSync("server/static/404.html", "<!DOCTYPE html><script>location.replace(\"/\")</script>");
-'
+fs.writeFileSync("server/static/404.html", '<!DOCTYPE html><script>location.replace("/")</script>');
+EOF
+node /tmp/pbattler-page.js
+
 rm -rf client-src
 echo "PBattler build done"
