@@ -32,16 +32,28 @@ rm -rf server/static/audio
 
 cat > /tmp/pbattler-page.js <<'EOF'
 const fs = require("fs");
+
+// Keep settings and teams on this domain (the client assumes play.pokemonshowdown.com otherwise)
+const storagePath = "server/static/js/oldclient/storage.js";
+let storage = fs.readFileSync(storagePath, "utf8");
+const originLine = "Storage.origin = 'https://' + Config.routes.client;";
+if (!storage.includes(originLine)) throw new Error("Storage.origin line not found");
+storage = storage.replace(originLine, "Storage.origin = location.protocol + '//' + location.hostname;");
+fs.writeFileSync(storagePath, storage);
+
 let html = fs.readFileSync("client-src/play.pokemonshowdown.com/testclient-old.html", "utf8");
 
-// Connect to this server; no test-client mode
+// Connect to this server; no test-client mode, no ?~~server query parsing
 html = html.replace("Config.testclient = true;",
 	"Config.server = {id: 'pbattler', host: location.hostname, port: 443, httpport: 443, altport: 443, registered: false};");
+html = html.replace("if (location.search !== '') {", "if (false) {");
 html = html.replace(/<title>[^<]*<\/title>/, "<title>PBattler</title>");
+html = html.replace("<h4>Test client</h4>", "<h4>PBattler</h4>");
+html = html.replace(/Welcome to the test client![^<]*/, "Welcome to PBattler! Pick a name, then challenge a friend.");
+html = html.replace(/<p>&mdash;<strong>Zarel<\/strong>.*?<\/p>/, "");
 
-// Keep settings/teams on this domain, and pick names without Showdown's login server
+// Pick names without Showdown's login server (server has noguestsecurity on)
 const shim = `<script>
-	Storage.origin = location.protocol + '//' + location.hostname;
 	User.prototype.rename = function (name) {
 		name = String(name || '').replace(/[\\|,;]+/g, '').trim();
 		if (!/[a-z]/i.test(name)) {
