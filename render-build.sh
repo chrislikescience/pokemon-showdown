@@ -2,19 +2,26 @@
 # Render build for PBattler: builds the server, hides Gen 8-9, and hosts the game screen on this domain.
 set -e
 
-# 1. Hide Gen 8 and Gen 9 formats (and any section left empty)
+# 1. Hide Gen 8 and Gen 9 formats, anything built on them, and any section left empty
 if ! grep -q "pbattler-gen-filter" config/formats.ts; then
 cat >> config/formats.ts <<'EOF'
 
 // pbattler-gen-filter: hide Gen 8 and Gen 9 formats
-for (let i = Formats.length - 1; i >= 0; i--) {
-	const f: any = Formats[i];
-	if (f.name && /^\[Gen [89]\]/.test(f.name)) Formats.splice(i, 1);
-}
-for (let i = Formats.length - 1; i >= 0; i--) {
-	const f: any = Formats[i];
-	const next: any = Formats[i + 1];
-	if (f.section && (!next || next.section)) Formats.splice(i, 1);
+{
+	const isNewGen = (f: any) =>
+		(f.name && /^\[Gen [89]\]/.test(f.name)) || (f.mod && /^gen[89]/.test(f.mod));
+	const usesNewGen = (f: any) =>
+		[...(f.ruleset || []), ...(f.banlist || []), ...(f.unbanlist || []), ...(f.restricted || [])]
+			.some((r: any) => typeof r === 'string' && /\[Gen [89]\]/i.test(r));
+	for (let i = Formats.length - 1; i >= 0; i--) {
+		const f: any = Formats[i];
+		if (!f.section && (isNewGen(f) || usesNewGen(f))) Formats.splice(i, 1);
+	}
+	for (let i = Formats.length - 1; i >= 0; i--) {
+		const f: any = Formats[i];
+		const next: any = Formats[i + 1];
+		if (f.section && (!next || next.section)) Formats.splice(i, 1);
+	}
 }
 EOF
 fi
