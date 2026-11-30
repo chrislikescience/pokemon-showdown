@@ -39,6 +39,36 @@ git clone --depth 1 https://github.com/smogon/pokemon-showdown-client.git client
 cp -r client-src/play.pokemonshowdown.com/. server/static/
 rm -rf server/static/audio
 
+# 4. Host Showdown's game data here too, so the page never depends on scripts from another site
+#    (browsers and ad blockers can block those, which leaves the page stuck on "Loading client...")
+cat > /tmp/pbattler-fetch.js <<'EOF'
+const fs = require("fs");
+const path = require("path");
+const FILES = [
+	"config/config.js",
+	"js/server/chat-formatter.js", "js/battledata.js",
+	"data/text/en.js", "data/pokedex-mini.js", "data/pokedex-mini-bw.js", "data/typechart.js",
+	"data/graphics.js", "data/pokedex.js", "data/moves.js", "data/items.js", "data/abilities.js",
+	"data/search-index.js", "data/teambuilder-tables.js", "data/aliases.js", "data/commands.js",
+];
+(async () => {
+	for (const f of FILES) {
+		try {
+			const res = await fetch("https://play.pokemonshowdown.com/" + f, {headers: {"User-Agent": "Mozilla/5.0 (PBattler build)"}});
+			const text = await res.text();
+			if (!res.ok || /^\s*</.test(text)) throw new Error("HTTP " + res.status);
+			const dest = path.join("server/static", f === "config/config.js" ? "pb-remote/config.js" : f);
+			fs.mkdirSync(path.dirname(dest), {recursive: true});
+			fs.writeFileSync(dest, text);
+			console.log("hosted", f, text.length, "bytes");
+		} catch (e) {
+			console.log("could not host", f, "-", e.message, "(page will load it from Showdown instead)");
+		}
+	}
+})();
+EOF
+node /tmp/pbattler-fetch.js
+
 cat > /tmp/pbattler-page.js <<'EOF'
 const fs = require("fs");
 
@@ -51,6 +81,11 @@ storage = storage.replace(originLine, "Storage.origin = location.protocol + '//'
 fs.writeFileSync(storagePath, storage);
 
 let html = fs.readFileSync("client-src/play.pokemonshowdown.com/testclient-old.html", "utf8");
+
+// Use the locally hosted copy of Showdown's client config if we have it
+if (fs.existsSync("server/static/pb-remote/config.js")) {
+	html = html.replace('src="https://play.pokemonshowdown.com/config/config.js"', 'src="pb-remote/config.js"');
+}
 
 // Connect to this server; no test-client mode, no ?~~server query parsing
 html = html.replace("Config.testclient = true;",
@@ -78,7 +113,7 @@ html = html.replace(storageTag, storageTag + "\n\t\t" + shim);
 
 // Version-tag local scripts and styles so browsers fetch fresh copies after every deploy
 const stamp = Date.now().toString(36);
-html = html.replace(/(src|href)="((?:js|style|data)\/[^"?]+)"/g, `$1="$2?pb=${stamp}"`);
+html = html.replace(/(src|href)="((?:js|style|data|pb-remote)\/[^"?]+)"/g, `$1="$2?pb=${stamp}"`);
 
 fs.writeFileSync("server/static/index.html", html);
 fs.writeFileSync("server/static/404.html", '<!DOCTYPE html><script>location.replace("/")</script>');
