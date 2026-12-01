@@ -3,6 +3,7 @@
 set -e
 
 # 1. Hide Gen 8, Gen 9 and Champions formats, anything built on them, and any section left empty
+#    (PBattler's own formats live in config/custom-formats.ts and are not affected)
 if ! grep -q "pbattler-gen-filter" config/formats.ts; then
 cat >> config/formats.ts <<'EOF'
 
@@ -62,7 +63,7 @@ const FILES = [
 			fs.writeFileSync(dest, text);
 			console.log("hosted", f, text.length, "bytes");
 		} catch (e) {
-			console.log("could not host", f, "-", e.message, "(page will load it from Showdown instead)");
+			console.log("could not host", f, "-", e.message, "(the server will fetch it from Showdown instead)");
 		}
 	}
 })();
@@ -71,6 +72,7 @@ node /tmp/pbattler-fetch.js
 
 cat > /tmp/pbattler-page.js <<'EOF'
 const fs = require("fs");
+const path = require("path");
 
 // Keep settings and teams on this domain (the client assumes play.pokemonshowdown.com otherwise)
 const storagePath = "server/static/js/oldclient/storage.js";
@@ -96,8 +98,13 @@ html = html.replace("<h4>Test client</h4>", "<h4>PBattler</h4>");
 html = html.replace(/Welcome to the test client![^<]*/, "Welcome to PBattler! Pick a name, then challenge a friend.");
 html = html.replace(/<p>&mdash;<strong>Zarel<\/strong>.*?<\/p>/, "");
 
-// Pick names without Showdown's login server (server has noguestsecurity on)
+// Pick names without Showdown's login server (server has noguestsecurity on),
+// and load sprites/effects through this server instead of play.pokemonshowdown.com
 const shim = `<script>
+	if (window.Dex) {
+		Dex.resourcePrefix = '/';
+		Dex.fxPrefix = '/fx/';
+	}
 	User.prototype.rename = function (name) {
 		name = String(name || '').replace(/[\\|,;]+/g, '').trim();
 		if (!/[a-z]/i.test(name)) {
@@ -110,6 +117,26 @@ const shim = `<script>
 const storageTag = '<script src="js/oldclient/storage.js"></script>';
 if (!html.includes(storageTag)) throw new Error("storage.js tag not found");
 html = html.replace(storageTag, storageTag + "\n\t\t" + shim);
+
+// Point every play.pokemonshowdown.com link at this server (it hosts or proxies those files),
+// so school / managed Chromebooks that block Showdown still get Pokemon sprites
+const SHOWDOWN_URL = /(https?:)?\/\/play\.pokemonshowdown\.com\//g;
+html = html.replace(SHOWDOWN_URL, "/");
+const walk = dir => fs.readdirSync(dir, {withFileTypes: true})
+	.flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
+let rewritten = 0;
+for (const dir of ["js", "style", "data", "pb-remote"]) {
+	const full = path.join("server/static", dir);
+	if (!fs.existsSync(full)) continue;
+	for (const file of walk(full)) {
+		if (!/\.(js|css)$/.test(file)) continue;
+		const text = fs.readFileSync(file, "utf8");
+		if (!text.includes("play.pokemonshowdown.com/")) continue;
+		fs.writeFileSync(file, text.replace(SHOWDOWN_URL, "/"));
+		rewritten++;
+	}
+}
+console.log("pointed", rewritten, "files at this server");
 
 // Version-tag local scripts and styles so browsers fetch fresh copies after every deploy
 const stamp = Date.now().toString(36);
