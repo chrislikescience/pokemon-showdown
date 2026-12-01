@@ -27,6 +27,13 @@ export const Formats: import('../sim/dex-formats').FormatList = [
 			for (const side of battle.sides) {
 				// Dynamax is normally Gen 8 only; switch it on (or keep it off) for this battle
 				side.dynamaxUsed = gimmick !== 'dynamax';
+				if (gimmick === 'dynamax') {
+					// the engine's own check refuses Dynamax outside Gen 8, so allow it here
+					side.canDynamaxNow = function () {
+						if (battle.gameType === 'multi' && battle.turn % 2 !== [1, 1, 0, 0][this.n]) return false;
+						return !this.dynamaxUsed;
+					};
+				}
 				// Z-Moves are only usable when Z-Moves is the gimmick
 				if (gimmick !== 'zmove') side.zMoveUsed = true;
 
